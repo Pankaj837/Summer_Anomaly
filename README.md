@@ -5,7 +5,7 @@
 ![Optuna](https://img.shields.io/badge/Optuna-tuning-2C5BB4)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-> **Result:** out-of-fold macro F1 **0.918**, ROC-AUC **0.995** on 1.6 M rows with a 116 : 1 class imbalance, from a
+> **Result:** out-of-fold macro F1 **0.917**, ROC-AUC **0.995** on 1.6 M rows with a 116 : 1 class imbalance, from a
 > weighted XGBoost + LightGBM + CatBoost blend. Notebook: [`24b0328_Summer_Anomaly.ipynb`](24b0328_Summer_Anomaly.ipynb)
 
 ## What this is
@@ -46,19 +46,19 @@ Went from 5 raw features to 28, built off a few ideas:
 | KNN (50k sample) | 0.498 |
 | Linear SVM (50k sample) | 0.219 |
 
-**Stage 2: the real model.** Ran Optuna (50 trials, TPE sampler) to tune XGBoost (best trial F1: 0.9035), then trained a 3-model ensemble, **XGBoost + LightGBM + CatBoost**, across a 5-fold stratified CV, with GPU training and XGBoost/LightGBM running in parallel via threads to save time. Final predictions combine the three models with a **fixed weighted blend** (XGB 0.40 / LGBM 0.35 / CatBoost 0.25) rather than a learned meta-model — kept deliberately simple.
+**Stage 2: the real model.** Ran Optuna (50 trials, TPE sampler) to tune XGBoost (best trial F1: 0.9035), then trained a 3-model ensemble, **XGBoost + LightGBM + CatBoost**, across a 5-fold stratified CV, with GPU training (the three models are trained one after another in each fold, which keeps runs stable). Final predictions combine the three models with a **fixed weighted blend** (XGB 0.40 / LGBM 0.35 / CatBoost 0.25) rather than a learned meta-model — kept deliberately simple.
 
 ## Results
 
-- **5-fold ensemble F1 (per-fold blend):** 0.9177 ± 0.0030, very stable across folds (0.913–0.921 range)
-- **Final OOF macro F1:** 0.9176 at threshold 0.88
+- **5-fold ensemble F1 (per-fold blend):** 0.9175 ± 0.0034, very stable across folds (0.912–0.921 range)
+- **Final OOF macro F1:** 0.9171 at threshold 0.86
 - **OOF accuracy:** 0.9973
 - **ROC-AUC:** 0.9953
-- **On the actual anomaly class:** precision 0.88, recall 0.80, F1 0.84
-- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.911, CatBoost 0.847, the weighted blend edges out even the best individual model
-- **Test set predictions:** 0.75% flagged as anomalies (3,058 out of 409,856)
+- **On the actual anomaly class:** precision 0.87, recall 0.81, F1 0.83
+- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.910, CatBoost 0.847, the weighted blend edges out even the best individual model
+- **Test set predictions:** 0.77% flagged as anomalies (3,148 out of 409,856)
 
-The simple weighted blend performs noticeably better here than a stacked (logistic-regression meta-learner) version tried separately, better anomaly precision (0.88 vs. 0.62) and F1 (0.84 vs. 0.73) on the same data and features. A good reminder that a more complex ensembling method isn't automatically a better one, worth validating both rather than assuming.
+The simple weighted blend performs noticeably better here than a stacked (logistic-regression meta-learner) version tried separately, better anomaly precision (0.87 vs. 0.62) and F1 (0.83 vs. 0.73) on the same data and features. A good reminder that a more complex ensembling method isn't automatically a better one, worth validating both rather than assuming.
 
 ## Stack
 `pandas` / `numpy` for data wrangling, `scikit-learn` for baselines + CV + metrics, `xgboost` / `lightgbm` / `catboost` for the main models (GPU-accelerated), `optuna` for hyperparameter search, `matplotlib` / `seaborn` for all the plots.
@@ -70,14 +70,14 @@ pip install -r requirements.txt
 jupyter notebook 24b0328_Summer_Anomaly.ipynb
 ```
 
-The competition data (train/test CSVs) is not included in the repo. A GPU speeds up the boosting models but is
+The competition data (train/test parquet files) is not included in the repo. A GPU speeds up the boosting models but is
 optional.
 
 ## Outputs
 
 Running the notebook writes (not committed):
 - `submission_final.csv` / `.parquet` — final test predictions
-- `oof_predictions.csv` — out-of-fold predictions for auditing
+- `oof_predictions.csv` / `.parquet` — out-of-fold predictions for auditing
 
 ## License
 
