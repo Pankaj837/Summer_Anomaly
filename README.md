@@ -1,5 +1,6 @@
 # Factory Sensor Anomaly Detection — Gradient-Boosting Ensemble
 
+![CI](https://github.com/Pankaj837/Summer_Anomaly/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![XGBoost](https://img.shields.io/badge/XGBoost-%7C%20LightGBM%20%7C%20CatBoost-EB5B00)
 ![Optuna](https://img.shields.io/badge/Optuna-tuning-2C5BB4)
@@ -28,14 +29,14 @@ The core challenge here isn't modeling complexity, it's the **class imbalance**.
 ## Feature engineering
 Went from 5 raw features to 28, built off a few ideas:
 - **Log transforms** for the skewed features (`log_X3`, `log_X4`) plus an `exp_X5`
-- **Calendar features** — year, month, day, day-of-week, quarter, weekend flag (since the data is timestamped, seasonality felt worth checking)
+- **Calendar features** — year, month, day, day-of-week, quarter, day-of-year, weekend flag (since the data is timestamped, seasonality felt worth checking)
 - **Extreme-value flags** for `X3`/`X4` past a threshold
 - **Interaction terms** — ratios, products, and differences between features (`X1_X2_ratio`, `X2_X5`, `X1_squared`, etc.)
 - **Daily rolling stats** — mean/std of `X1` and `X2` per day, and each row's deviation from that day's average (`X1_dev_daily`), to catch readings that look normal in isolation but are off relative to that day's baseline.
 
 ## Modeling — two stages
 
-**Stage 1: baseline sweep.** Ran six classical models to get a feel for the problem (SGD, Decision Tree, KNN, Linear SVM, Random Forest, MLP). Random Forest came out on top by a good margin:
+**Stage 1: baseline sweep.** Ran six classical models on an 80/20 stratified hold-out split to get a feel for the problem (SGD, Decision Tree, KNN, Linear SVM, Random Forest, MLP). Random Forest came out on top by a good margin:
 
 | Model | Val F1 |
 |---|---|
@@ -46,6 +47,10 @@ Went from 5 raw features to 28, built off a few ideas:
 | KNN (50k sample) | 0.498 |
 | Linear SVM (50k sample) | 0.219 |
 
+Val F1 is macro F1 on the hold-out 20%. For SGD, Random Forest and MLP the decision threshold was tuned on that same
+hold-out set; the other three use the default threshold. The KNN and Linear SVM scores are understated by a bug in the
+recorded run (see [Known limitations](#known-limitations)).
+
 **Stage 2: the real model.** Ran Optuna (50 trials, TPE sampler) to tune XGBoost (best trial F1: 0.9035), then trained a 3-model ensemble, **XGBoost + LightGBM + CatBoost**, across a 5-fold stratified CV, with GPU training (the three models are trained one after another in each fold, which keeps runs stable). Final predictions combine the three models with a **fixed weighted blend** (XGB 0.40 / LGBM 0.35 / CatBoost 0.25) rather than a learned meta-model — kept deliberately simple.
 
 ## Results
@@ -55,27 +60,56 @@ Went from 5 raw features to 28, built off a few ideas:
 - **OOF accuracy:** 0.9973
 - **ROC-AUC:** 0.9953
 - **On the actual anomaly class:** precision 0.87, recall 0.81, F1 0.83
-- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.910, CatBoost 0.847, the weighted blend edges out even the best individual model
+- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.910, CatBoost 0.847. The weighted blend (0.9171) is only marginally above XGBoost alone (0.9168, +0.0003); the blend's threshold was searched on a finer grid (step 0.005 vs 0.01), so the two are effectively tied
 - **Test set predictions:** 0.77% flagged as anomalies (3,148 out of 409,856)
 
-The simple weighted blend performs noticeably better here than a stacked (logistic-regression meta-learner) version tried separately, better anomaly precision (0.87 vs. 0.62) and F1 (0.83 vs. 0.73) on the same data and features. A good reminder that a more complex ensembling method isn't automatically a better one, worth validating both rather than assuming.
+The simple weighted blend performs noticeably better here than a stacked (logistic-regression meta-learner) version tried in a separate experiment (not included in this notebook), better anomaly precision (0.87 vs. 0.62) and F1 (0.83 vs. 0.73) on the same data and features. A good reminder that a more complex ensembling method isn't automatically a better one, worth validating both rather than assuming.
 
 ## Stack
 `pandas` / `numpy` for data wrangling, `scikit-learn` for baselines + CV + metrics, `xgboost` / `lightgbm` / `catboost` for the main models (GPU-accelerated), `optuna` for hyperparameter search, `matplotlib` / `seaborn` for all the plots.
+
+## Known limitations
+
+The notebook outputs are from the original Kaggle run and were kept as the record of the results. A later review found
+the following; only the first point touches the ensemble results above.
+
+- **Slightly optimistic OOF score.** The final threshold (0.86) is chosen on the same out-of-fold predictions whose
+  F1 is reported, the per-fold scores use a threshold tuned on each fold's own validation data, and all three boosting
+  models early-stop on the validation fold they are then scored on. The Optuna search also used 60% of the training
+  data that later forms the OOF folds. With 1.6 M rows and a single tuned threshold the bias should be small, but a
+  held-out test period would be the clean estimate.
+- **Random, not time-based, CV.** Train and test cover the same dates (Dec 2020 to Dec 2024), so stratified random
+  folds match the test setup; they would overstate performance on future dates. The daily `X1`/`X2` statistics are
+  computed from training rows only, so a test row's "deviation from the daily mean" is measured against a mean that
+  excludes it, while a training row's includes it.
+- **KNN and Linear SVM baseline bug.** Both pipelines were fit on raw features but scored on already-standardised
+  validation features, which the pipeline then scaled a second time. Their recorded Val F1 (0.498 and 0.219) is
+  therefore too low; their 3-fold CV F1 on the subsample (0.804 and 0.617), which does not have the bug, is a better
+  guide. The cell now passes raw features; the stored output is from the buggy run. This does not affect the
+  boosting ensemble.
+- **Fixed after the recorded run (source only):** the submission now takes its `ID` column from `test.parquet`
+  instead of a hard-coded `range(409856, ...)`; a broken Optuna plotting call (its `TypeError` is still visible in the
+  stored output) was removed because the next cell makes the same plots; unused imports were dropped; GPU use and data
+  paths are configurable. Execution counts are not sequential because the notebook was run across more than one
+  session.
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
-jupyter notebook 24b0328_Summer_Anomaly.ipynb
+DATA_DIR=/path/to/data WORK_DIR=./outputs jupyter notebook 24b0328_Summer_Anomaly.ipynb
 ```
 
-The competition data (train/test parquet files) is not included in the repo. A GPU speeds up the boosting models but is
-optional.
+The competition data (`train.parquet`, `test.parquet`, `sample_submission.parquet`) is not included in the repo; on
+Kaggle the default paths work unchanged. The recorded run used a Kaggle T4 GPU. To run without a GPU set `USE_GPU=0`
+(XGBoost, LightGBM and CatBoost then train on CPU, which is much slower); LightGBM's GPU mode needs a GPU-enabled
+LightGBM build, as on Kaggle.
+
+CI runs `ruff check .` and validates the notebook format on every push.
 
 ## Outputs
 
-Running the notebook writes (not committed):
+Running the notebook writes to `WORK_DIR` (not committed):
 - `submission_final.csv` / `.parquet` — final test predictions
 - `oof_predictions.csv` / `.parquet` — out-of-fold predictions for auditing
 
