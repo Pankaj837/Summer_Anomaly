@@ -1,4 +1,12 @@
-# Summer Project — Factory Anomaly Detection (Sensor Data)
+# Factory Sensor Anomaly Detection — Gradient-Boosting Ensemble
+
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![XGBoost](https://img.shields.io/badge/XGBoost-%7C%20LightGBM%20%7C%20CatBoost-EB5B00)
+![Optuna](https://img.shields.io/badge/Optuna-tuning-2C5BB4)
+![License](https://img.shields.io/badge/License-MIT-green)
+
+> **Result:** out-of-fold macro F1 **0.918**, ROC-AUC **0.995** on 1.6 M rows with a 116 : 1 class imbalance, from a
+> weighted XGBoost + LightGBM + CatBoost blend. Notebook: [`24b0328_Summer_Anomaly.ipynb`](24b0328_Summer_Anomaly.ipynb)
 
 ## What this is
 A binary anomaly detection model for factory sensor readings. Given 5 sensor features (`X1`–`X5`) recorded over time, the goal is to flag anomalous readings vs. normal ones. Built as a Summer project around a Kaggle-style competition.
@@ -55,6 +63,22 @@ The simple weighted blend performs noticeably better here than a stacked (logist
 ## Stack
 `pandas` / `numpy` for data wrangling, `scikit-learn` for baselines + CV + metrics, `xgboost` / `lightgbm` / `catboost` for the main models (GPU-accelerated), `optuna` for hyperparameter search, `matplotlib` / `seaborn` for all the plots.
 
+## Run it
+
+```bash
+pip install -r requirements.txt
+jupyter notebook 24b0328_Summer_Anomaly.ipynb
+```
+
+The competition data (train/test CSVs) is not included in the repo. A GPU speeds up the boosting models but is
+optional.
+
 ## Outputs
+
+Running the notebook writes (not committed):
 - `submission_final.csv` / `.parquet` — final test predictions
 - `oof_predictions.csv` — out-of-fold predictions for auditing
+
+## License
+
+[MIT](LICENSE)
