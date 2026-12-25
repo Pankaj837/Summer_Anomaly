@@ -48,19 +48,21 @@ Went from 5 raw features to 28, built off a few ideas:
 | Linear SVM (50k sample) | 0.219 |
 
 Val F1 is macro F1 on the hold-out 20%. For SGD, Random Forest and MLP the decision threshold was tuned on that same
-hold-out set; the other three use the default threshold. The KNN and Linear SVM scores are understated by a bug in the
-recorded run (see [Known limitations](#known-limitations)).
+hold-out set; the other three use the default threshold. SGD's tuned threshold (0.98) is the last point of the search
+grid, so its best threshold may lie above the range searched. The KNN and Linear SVM scores are understated by a bug
+in the recorded run (see [Known limitations](#known-limitations)).
 
 **Stage 2: the real model.** Ran Optuna (50 trials, TPE sampler) to tune XGBoost (best trial F1: 0.9035), then trained a 3-model ensemble, **XGBoost + LightGBM + CatBoost**, across a 5-fold stratified CV, with GPU training (the three models are trained one after another in each fold, which keeps runs stable). Final predictions combine the three models with a **fixed weighted blend** (XGB 0.40 / LGBM 0.35 / CatBoost 0.25) rather than a learned meta-model — kept deliberately simple.
 
 ## Results
 
 - **5-fold ensemble F1 (per-fold blend):** 0.9175 ± 0.0034, very stable across folds (0.912–0.921 range)
-- **Final OOF macro F1:** 0.9171 at threshold 0.86
+- **Final OOF macro F1:** 0.9167 at the applied threshold 0.86 (the notebook prints 0.9171, which is the F1 at
+  0.855; see [Known limitations](#known-limitations))
 - **OOF accuracy:** 0.9973
 - **ROC-AUC:** 0.9953
 - **On the actual anomaly class:** precision 0.87, recall 0.81, F1 0.83
-- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.910, CatBoost 0.847. The weighted blend (0.9171) is only marginally above XGBoost alone (0.9168, +0.0003); the blend's threshold was searched on a finer grid (step 0.005 vs 0.01), so the two are effectively tied
+- **Solo model comparison (OOF F1):** XGBoost 0.917, LightGBM 0.910, CatBoost 0.847. At the threshold actually applied the weighted blend (0.9167) is not above XGBoost alone (0.9168), so the blend gives no gain in OOF F1 here; the "+0.0003" printed in the notebook uses the blend's F1 at 0.855, not at the applied 0.86
 - **Test set predictions:** 0.77% flagged as anomalies (3,148 out of 409,856)
 
 The simple weighted blend performs noticeably better here than a stacked (logistic-regression meta-learner) version tried in a separate experiment (not included in this notebook), better anomaly precision (0.87 vs. 0.62) and F1 (0.83 vs. 0.73) on the same data and features. A good reminder that a more complex ensembling method isn't automatically a better one, worth validating both rather than assuming.
@@ -71,13 +73,18 @@ The simple weighted blend performs noticeably better here than a stacked (logist
 ## Known limitations
 
 The notebook outputs are from the original Kaggle run and were kept as the record of the results. A later review found
-the following; only the first point touches the ensemble results above.
+the following; only the first two points touch the ensemble results above.
 
 - **Slightly optimistic OOF score.** The final threshold (0.86) is chosen on the same out-of-fold predictions whose
   F1 is reported, the per-fold scores use a threshold tuned on each fold's own validation data, and all three boosting
   models early-stop on the validation fold they are then scored on. The Optuna search also used 60% of the training
   data that later forms the OOF folds. With 1.6 M rows and a single tuned threshold the bias should be small, but a
   held-out test period would be the clean estimate.
+- **Threshold rounding.** `best_threshold_f1` returns the threshold rounded to 2 decimals, but the OOF search uses a
+  0.005 grid. The best OOF point was 0.855 (F1 0.9171) and came back as 0.86, which is the threshold applied to the
+  OOF and test predictions; at 0.86 the macro F1 is 0.9167 (mean of the stored per-class F1, 0.9986 and 0.8348). The
+  printed 0.9171 (also in the threshold plot label) and the "+0.0003 over XGBoost" line therefore refer to 0.855, not
+  to the applied threshold. The stored outputs are kept as recorded; notes in the notebook mark this.
 - **Random, not time-based, CV.** Train and test cover the same dates (Dec 2020 to Dec 2024), so stratified random
   folds match the test setup; they would overstate performance on future dates. The daily `X1`/`X2` statistics are
   computed from training rows only, so a test row's "deviation from the daily mean" is measured against a mean that
