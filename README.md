@@ -19,7 +19,7 @@ The core challenge here isn't modeling complexity, it's the **class imbalance**.
 - **Test:** 409,856 rows
 - **Features:** `Date`, `X1`–`X5`, plus `target` (train only)
 - No missing values anywhere, one less thing to worry about.
-- **Class split:** 99.14% normal vs. 0.86% anomaly → ~116:1 imbalance. This ratio (`scale_pos_weight`) gets fed directly into the gradient boosting models later.
+- **Class split:** 99.14% normal vs. 0.86% anomaly → ~116 : 1 imbalance. This ratio (`scale_pos_weight`) gets fed directly into the gradient boosting models later.
 
 ## EDA — what stood out
 - `X1` and `X2` have a meaningful chunk of outliers (~2.9% and ~2.5% via IQR).
